@@ -1,0 +1,100 @@
+// Prisma schema for MySQL.
+// Replaces the previous Mongoose models (User, Chat, Message, Request, Code).
+// IDs are kept as UUID strings (not auto-increment ints) so the JSON shape
+// returned to the frontend (string "_id"-like ids) stays compatible without
+// any frontend changes.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id              String   @id @default(uuid())
+  bio             String   @default("Bio") @db.Text
+  name            String
+  email           String   @unique
+  password        String
+  avatarPublicId  String
+  avatarUrl       String
+  isAdmin         Boolean  @default(false)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  // Chats this user belongs to (many-to-many via ChatMember)
+  chatMemberships ChatMember[]
+  // Chats created by this user (group chats)
+  chatsCreated    Chat[]       @relation("ChatCreator")
+  messagesSent    Message[]    @relation("MessageSender")
+  requestsSent    Request[]    @relation("RequestSender")
+  requestsReceived Request[]   @relation("RequestReceiver")
+
+  @@map("users")
+}
+
+model Chat {
+  id        String   @id @default(uuid())
+  name      String
+  groupChat Boolean  @default(false)
+  creatorId String?
+  creator   User?    @relation("ChatCreator", fields: [creatorId], references: [id])
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  members  ChatMember[]
+  messages Message[]
+
+  @@map("chats")
+}
+
+// Join table replacing Mongo's `members: [ObjectId]` array on Chat
+model ChatMember {
+  id     String @id @default(uuid())
+  chatId String
+  userId String
+  chat   Chat   @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([chatId, userId])
+  @@map("chat_members")
+}
+
+model Message {
+  id          String   @id @default(uuid())
+  content     String   @default("") @db.Text
+  // Stored as JSON, mirrors the old embedded array of {public_id, url}
+  attachments Json     @default("[]")
+  senderId    String
+  sender      User     @relation("MessageSender", fields: [senderId], references: [id])
+  chatId      String
+  chat        Chat     @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("messages")
+}
+
+model Request {
+  id         String   @id @default(uuid())
+  status     String   @default("pending")
+  senderId   String
+  sender     User     @relation("RequestSender", fields: [senderId], references: [id])
+  receiverId String
+  receiver   User     @relation("RequestReceiver", fields: [receiverId], references: [id])
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@map("requests")
+}
+
+model Code {
+  id    String @id @default(uuid())
+  code  String
+  email String @unique
+
+  @@map("codes")
+}
